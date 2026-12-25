@@ -1207,7 +1207,7 @@
           <h2>適用軸径</h2>
           <div class="input-row">
             <div class="number-wrap">
-              <label for="diameterInput">軸径 d [mm]</label>
+              <label for="diameterInput">軸径 d [mm]（対応範囲 6〜500）</label>
               <input id="diameterInput" type="number" min="6" max="500" step="0.001" value="30" autocomplete="off" aria-describedby="diameterStatus">
             </div>
             <div class="adjust-row">
@@ -1434,6 +1434,9 @@
       ISO_WIDTH_TABLE.h9[rangeKey] = { upper: 0, lower: -h9Tolerance };
     });
 
+    const DIAMETER_MIN = Math.min(...KEY_TABLE.map((row) => row.dMin));
+    const DIAMETER_MAX = Math.max(...KEY_TABLE.map((row) => row.dMax));
+
     const state = {
       diameter: 30,
       diameterError: "",
@@ -1507,13 +1510,11 @@
     }
 
     function clampDiameter(value) {
-      const min = Math.min(...KEY_TABLE.map((row) => row.dMin));
-      const max = Math.max(...KEY_TABLE.map((row) => row.dMax));
       const numeric = Number(value);
       if (!Number.isFinite(numeric)) {
         return 30;
       }
-      return Math.min(max, Math.max(min, Number(numeric.toFixed(3))));
+      return Math.min(DIAMETER_MAX, Math.max(DIAMETER_MIN, Number(numeric.toFixed(3))));
     }
 
     function clampAdjustedDiameter(value) {
@@ -1524,9 +1525,16 @@
       const text = elements.diameterInput.value.trim();
       const numeric = Number(text);
       if (text === "" || !Number.isFinite(numeric)) {
-        return { value: null, error: "軸径 d [mm] を数値で入力してください。" };
+        return { value: null, error: "軸径 d [mm] を数値で入力してください。対応範囲は φ" + DIAMETER_MIN + "〜φ" + DIAMETER_MAX + " mm です。" };
       }
-      return { value: clampDiameter(numeric), error: "" };
+      // 直接入力は丸めない。丸めると、入力した径と違う径の結果をコピーしてしまう。
+      if (numeric < DIAMETER_MIN || numeric > DIAMETER_MAX) {
+        return { value: null, error: "φ" + text + " は対応範囲外です。対応範囲は φ" + DIAMETER_MIN + "〜φ" + DIAMETER_MAX + " mm です。" };
+      }
+      if (Math.abs(numeric * 1000 - Math.round(numeric * 1000)) > 1e-6) {
+        return { value: null, error: "φ" + text + " は細かすぎます。小数点以下3桁（0.001 mm）までで入力してください。" };
+      }
+      return { value: numeric, error: "" };
     }
 
     function setDiameter(value) {

@@ -986,7 +986,7 @@
           <h2>基準寸法（径）</h2>
           <div class="input-row">
             <div class="number-wrap">
-              <label for="diameterInput">径 [mm]</label>
+              <label for="diameterInput">径 [mm]（対応範囲 0.001〜500）</label>
               <input id="diameterInput" type="number" min="0.001" max="500" step="0.001" value="50" autocomplete="off" aria-describedby="rangeStatus">
             </div>
             <div class="adjust-row">
@@ -1271,6 +1271,9 @@
 
     const PRIMARY_FITS = new Set(["H7/g6", "H7/p6", "H6/h6", "H8/f7"]);
 
+    const DIAMETER_MIN = 0.001;
+    const DIAMETER_MAX = RANGE_TABLE.at(-1).maxInclusive;
+
     const state = {
       diameter: 50,
       diameterError: "",
@@ -1309,16 +1312,23 @@
       if (!Number.isFinite(numeric)) {
         return 50;
       }
-      return Math.min(500, Math.max(0.001, Number(numeric.toFixed(3))));
+      return Math.min(DIAMETER_MAX, Math.max(DIAMETER_MIN, Number(numeric.toFixed(3))));
     }
 
     function readDiameterInput() {
       const text = elements.diameterInput.value.trim();
       const numeric = Number(text);
       if (text === "" || !Number.isFinite(numeric)) {
-        return { value: null, error: "径 [mm] を数値で入力してください。" };
+        return { value: null, error: "径 [mm] を数値で入力してください。対応範囲は φ" + DIAMETER_MIN + "〜φ" + DIAMETER_MAX + " mm です。" };
       }
-      return { value: clampDiameter(numeric), error: "" };
+      // 直接入力は丸めない。丸めると、入力した径と違う径の結果をコピーしてしまう。
+      if (numeric < DIAMETER_MIN || numeric > DIAMETER_MAX) {
+        return { value: null, error: "φ" + text + " は対応範囲外です。対応範囲は φ" + DIAMETER_MIN + "〜φ" + DIAMETER_MAX + " mm です。" };
+      }
+      if (Math.abs(numeric * 1000 - Math.round(numeric * 1000)) > 1e-6) {
+        return { value: null, error: "φ" + text + " は細かすぎます。小数点以下3桁（0.001 mm）までで入力してください。" };
+      }
+      return { value: numeric, error: "" };
     }
 
     function setDiameter(value) {
@@ -1779,7 +1789,7 @@
       if (!Number.isFinite(numeric)) {
         return 50;
       }
-      return Math.min(500, Math.max(1, Number(numeric.toFixed(3))));
+      return Math.min(DIAMETER_MAX, Math.max(1, Number(numeric.toFixed(3))));
     }
 
     function updateRangeExpansionForDiameter() {
