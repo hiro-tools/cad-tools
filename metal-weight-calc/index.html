@@ -1132,6 +1132,7 @@
     </div>
     <div style="text-align:right; margin-top:8px;">
       <span id="listSaveNote" style="float:left; font-size:11px; color:#666;">リストはこのブラウザに自動で保存されます。</span>
+      <button id="btnClearList" onclick="clearList()" disabled style="padding:4px 8px; margin-right:8px; background:#fff; color:#b02a37; border:1px solid #b02a37; border-radius:4px; font-size:11px;">全消去</button>
       <button onclick="copyTableTSV()" style="padding:4px 8px; background:#6c757d; color:#fff; border:none; border-radius:4px; font-size:11px;">Excel用コピー</button>
     </div>
   </div>
@@ -1923,7 +1924,20 @@ function updateTotalWeight() {
     label.textContent = `総合計: ${sum.toFixed(state.precision)} kg`;
     label.dataset.totalWeight = sum.toFixed(state.precision);
   }
+  const clearBtn = document.getElementById('btnClearList');
+  clearBtn.disabled = rows.length === 0;
+  clearBtn.style.opacity = rows.length === 0 ? 0.4 : 1;
 }
+
+window.clearList = function() {
+  const count = document.querySelectorAll('#listTable tbody tr').length;
+  if (count === 0) return;
+  if (!confirm(`集計リストの${count}件をすべて消します。元に戻せません。よろしいですか？`)) return;
+  document.querySelector('#listTable tbody').replaceChildren();
+  state.listCount = 0;
+  updateTotalWeight();
+  saveList();
+};
 
 window.deleteListRow = function(btn) {
   const tr = btn.closest('tr');
