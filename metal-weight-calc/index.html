@@ -1131,6 +1131,7 @@
       <button class="cell-copy-btn" onclick="copyTotalWeight(this)" style="font-size:11px;">Copy</button>
     </div>
     <div style="text-align:right; margin-top:8px;">
+      <span id="listSaveNote" style="float:left; font-size:11px; color:#666;">リストはこのブラウザに自動で保存されます。</span>
       <button onclick="copyTableTSV()" style="padding:4px 8px; background:#6c757d; color:#fff; border:none; border-radius:4px; font-size:11px;">Excel用コピー</button>
     </div>
   </div>
@@ -1483,7 +1484,7 @@ window.onload = function() {
     b.onclick = () => setShape(b.dataset.shape);
   });
 
-  document.getElementById('btnAdd').onclick = () => addToList(false);
+  document.getElementById('btnAdd').onclick = addToList;
 
   document.getElementById('inputL').addEventListener('input', calc);
   
@@ -1499,7 +1500,64 @@ window.onload = function() {
 
   setMaterial('SS400');
   setShape('plate'); 
+
+  restoreList();
+  // 別のタブでリストが変わったら、こちらも合わせる（古い内容で上書きしないため）
+  window.addEventListener('storage', e => {
+    if (e.key === LIST_STORAGE_KEY || e.key === null) restoreList();
+  });
 };
+
+/* ================= 集計リストの保存・復元 ================= */
+const LIST_STORAGE_KEY = 'cadtools.metalWeight.list.v1';
+
+function readListItems() {
+  return Array.from(document.querySelectorAll('#listTable tbody tr')).map(tr => {
+    const tds = tr.querySelectorAll('td');
+    return {
+      no: parseInt(tds[0].textContent, 10),
+      name: tds[1].firstChild.textContent,
+      mat: tds[2].firstChild.textContent,
+      dim: tds[3].firstChild.textContent,
+      qty: parseInt(tr.querySelector('.qty-val').textContent, 10),
+      unitWeight: parseFloat(tr.dataset.unitWeight),
+      unitText: tds[5].firstChild.textContent,
+      totalText: tds[6].firstChild.textContent
+    };
+  });
+}
+
+function saveList() {
+  let saved = true;
+  try {
+    localStorage.setItem(LIST_STORAGE_KEY, JSON.stringify({ precision: state.precision, items: readListItems() }));
+  } catch (error) {
+    saved = false;
+  }
+  document.getElementById('listSaveNote').textContent = saved
+    ? 'リストはこのブラウザに自動で保存されます。'
+    : 'このブラウザでは保存できません。ページを閉じるとリストは消えます。';
+}
+
+function isValidListItem(item) {
+  return !!item && ['name','mat','dim','unitText','totalText'].every(k => typeof item[k] === 'string')
+    && Number.isInteger(item.no) && Number.isInteger(item.qty) && item.qty >= 1
+    && Number.isFinite(item.unitWeight) && item.unitWeight > 0;
+}
+
+function restoreList() {
+  let data = null;
+  try {
+    data = JSON.parse(localStorage.getItem(LIST_STORAGE_KEY));
+  } catch (error) { /* 読めない保存内容は使わず、空のリストから始める */ }
+
+  const items = (data && Array.isArray(data.items)) ? data.items.filter(isValidListItem) : [];
+  document.querySelector('#listTable tbody').replaceChildren(...items.map(buildListRow));
+  state.listCount = items.reduce((max, item) => Math.max(max, item.no), 0);
+
+  if (data && [0,1,2,3].includes(data.precision)) applyPrecision(data.precision);
+  updateTotalWeight();
+}
 
 function resetDimensionInputs() {
   const globalDefs = defaults[state.shape];
@@ -1779,22 +1837,54 @@ function getDimString(s, v1, v2, v3, v4) {
   return '-';
 }
 
-window.setPrecision = function(n) {
+function applyPrecision(n) {
   state.precision = n;
   for(let i=0; i<=3; i++) document.getElementById('precBtn'+i).classList.toggle('active', i===n);
-  calc(); addToList(true);
+  calc();
+}
+
+window.setPrecision = function(n) {
+  applyPrecision(n);
   updateTotalWeight();
+  saveList();
 };
 
-function addToList(isUpdateOnly=false) {
-  if(isUpdateOnly === true) return;
-  
+// 文字は textContent で入れる（保存内容をHTMLとして解釈させないため）
+function buildListRow(item) {
+  const tr = document.createElement('tr');
+  tr.dataset.unitWeight = item.unitWeight;
+  tr.innerHTML = `
+    <td></td>
+    <td class="c-val"></td>
+    <td class="c-val"></td>
+    <td class="c-val"></td>
+    <td>
+      <div class="qty-ctrl">
+        <button onclick="updateQty(this, -1)">-</button>
+        <span class="qty-val c-val"></span>
+        <button onclick="updateQty(this, 1)">+</button>
+      </div>
+    </td>
+    <td class="c-val"></td>
+    <td class="c-val total-cell" style="font-weight:bold"></td>
+    <td><button class="del-btn" onclick="deleteListRow(this)">×</button></td>
+  `;
+  const tds = tr.querySelectorAll('td');
+  tds[0].textContent = item.no;
+  tr.querySelector('.qty-val').textContent = item.qty;
+  [[1, item.name], [2, item.mat], [3, item.dim], [5, item.unitText], [6, item.totalText]].forEach(([i, text]) => {
+    tds[i].textContent = text;
+    tds[i].insertAdjacentHTML('beforeend', '<span class="cell-copy-btn" onclick="copyCell(this)">Copy</span>');
+  });
+  return tr;
+}
+
+function addToList() {
   const w = parseFloat(state.currentTotal);
   if(w <= 0) return;
 
   state.listCount++;
   const tbody = document.querySelector('#listTable tbody');
-  const tr = document.createElement('tr');
   
   const shapeNames = { plate:'平鋼', round:'丸棒', pipe:'丸パイプ', square:'角パイプ', angle:'アングル', channel:'チャンネル', ibeam:'I形鋼', hbeam:'H鋼' };
   const matName = materials[state.mat].label.split(' ')[0]; 
@@ -1807,27 +1897,15 @@ function addToList(isUpdateOnly=false) {
     dimDisplay = `${state.currentDim} L=${inputL}`;
   }
 
-  tr.dataset.unitWeight = w; 
-
-  tr.innerHTML = `
-    <td>${state.listCount}</td>
-    <td class="c-val">${shapeNames[state.shape]}<span class="cell-copy-btn" onclick="copyCell(this)">Copy</span></td>
-    <td class="c-val">${matName}<span class="cell-copy-btn" onclick="copyCell(this)">Copy</span></td>
-    <td class="c-val">${dimDisplay}<span class="cell-copy-btn" onclick="copyCell(this)">Copy</span></td>
-    <td>
-      <div class="qty-ctrl">
-        <button onclick="updateQty(this, -1)">-</button>
-        <span class="qty-val c-val">1</span>
-        <button onclick="updateQty(this, 1)">+</button>
-      </div>
-    </td>
-    <td class="c-val">${w.toFixed(state.precision)}<span class="cell-copy-btn" onclick="copyCell(this)">Copy</span></td>
-    <td class="c-val total-cell" style="font-weight:bold">${w.toFixed(state.precision)}<span class="cell-copy-btn" onclick="copyCell(this)">Copy</span></td>
-    <td><button class="del-btn" onclick="deleteListRow(this)">×</button></td>
-  `;
+  const weightText = w.toFixed(state.precision);
+  const tr = buildListRow({
+    no: state.listCount, name: shapeNames[state.shape], mat: matName, dim: dimDisplay,
+    qty: 1, unitWeight: w, unitText: weightText, totalText: weightText
+  });
   
   tbody.appendChild(tr);
   updateTotalWeight();
+  saveList();
   tr.scrollIntoView({behavior: 'smooth', block: 'center'});
 }
 
@@ -1851,6 +1929,7 @@ window.deleteListRow = function(btn) {
   const tr = btn.closest('tr');
   if(tr) tr.remove();
   updateTotalWeight();
+  saveList();
 };
 
 window.updateQty = function(btn, delta) {
@@ -1864,6 +1943,7 @@ window.updateQty = function(btn, delta) {
   const totalCell = tr.querySelector('.total-cell');
   totalCell.innerHTML = `${total.toFixed(state.precision)}<span class="cell-copy-btn" onclick="copyCell(this)">Copy</span>`;
   updateTotalWeight();
+  saveList();
 };
 
 window.copyTotalWeight = function(btn) {
