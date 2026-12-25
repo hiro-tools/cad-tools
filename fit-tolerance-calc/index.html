@@ -337,6 +337,15 @@
       color: var(--ink);
     }
 
+    input[type="number"][aria-invalid="true"] {
+      border-color: #a3262a;
+    }
+
+    .subtle.is-error {
+      color: #a3262a;
+      font-weight: 700;
+    }
+
     input[type="number"]:focus {
       outline: 2px solid rgba(155, 61, 34, 0.2);
       border-color: rgba(155, 61, 34, 0.45);
@@ -978,7 +987,7 @@
           <div class="input-row">
             <div class="number-wrap">
               <label for="diameterInput">径 [mm]</label>
-              <input id="diameterInput" type="number" min="0.001" max="500" step="0.001" value="50">
+              <input id="diameterInput" type="number" min="0.001" max="500" step="0.001" value="50" autocomplete="off" aria-describedby="rangeStatus">
             </div>
             <div class="adjust-row">
               <button class="adjust-btn" type="button" data-adjust="100">+100</button>
@@ -1264,6 +1273,7 @@
 
     const state = {
       diameter: 50,
+      diameterError: "",
       focus: "hole",
       hole: "H7",
       shaft: "g6",
@@ -1290,6 +1300,7 @@
       fitMoreButton: document.getElementById("fitMoreButton"),
       fitState: document.getElementById("fitState"),
       resultCards: document.getElementById("resultCards"),
+      detailPanel: document.querySelector(".detail-panel"),
       detailGrid: document.getElementById("detailGrid")
     };
 
@@ -1299,6 +1310,27 @@
         return 50;
       }
       return Math.min(500, Math.max(0.001, Number(numeric.toFixed(3))));
+    }
+
+    function readDiameterInput() {
+      const text = elements.diameterInput.value.trim();
+      const numeric = Number(text);
+      if (text === "" || !Number.isFinite(numeric)) {
+        return { value: null, error: "径 [mm] を数値で入力してください。" };
+      }
+      return { value: clampDiameter(numeric), error: "" };
+    }
+
+    function setDiameter(value) {
+      state.diameter = value;
+      state.diameterError = "";
+      elements.diameterInput.value = formatDiameter(value);
+    }
+
+    function getAdjustBase() {
+      const text = elements.diameterInput.value.trim();
+      const numeric = Number(text);
+      return text !== "" && Number.isFinite(numeric) ? numeric : state.diameter;
     }
 
     function getActiveRange(diameter) {
@@ -1483,11 +1515,11 @@
     }
 
     function renderRangeButtons() {
-      const activeRange = getActiveRange(state.diameter);
+      const activeRange = state.diameterError ? null : getActiveRange(state.diameter);
       const visibleRanges = state.rangeExpanded ? RANGE_TABLE : RANGE_TABLE.filter((range) => isCommonRange(range));
 
       elements.rangeGrid.innerHTML = visibleRanges.map((range) => {
-        const active = range.display === activeRange.display ? " active" : "";
+        const active = activeRange && range.display === activeRange.display ? " active" : "";
         return "<button class=\"range-btn" + active + "\" type=\"button\" data-range=\"" + range.display + "\">" +
           escapeHtml(range.display) +
           "<small>" + escapeHtml(range.label) + "</small>" +
@@ -1498,6 +1530,11 @@
         ? "閉じる（よく使う寸法区分に戻す）"
         : "もっと見る（全寸法区分を表示）";
 
+      elements.rangeStatus.classList.toggle("is-error", !activeRange);
+      if (!activeRange) {
+        elements.rangeStatus.textContent = state.diameterError;
+        return;
+      }
       elements.rangeStatus.textContent = "現在の径 φ" + formatDiameter(state.diameter) + " は " + activeRange.display + " の寸法区分です。";
     }
 
@@ -1690,19 +1727,33 @@
       elements.detailGrid.innerHTML = boxes.join("");
     }
 
-    function renderResults() {
-      const calc = getCurrentCalculation();
+    function renderInvalidDiameter() {
+      elements.fitState.className = "fit-state transition";
+      elements.fitState.innerHTML = "<strong>結果を表示できません</strong><span>" + escapeHtml(state.diameterError) + "</span>";
+      elements.resultCards.innerHTML = "";
+      elements.detailGrid.innerHTML = "";
+    }
 
+    function renderResults() {
+      const invalid = state.diameterError !== "";
+
+      elements.diameterInput.setAttribute("aria-invalid", String(invalid));
+      elements.detailPanel.classList.toggle("is-hidden", invalid);
       renderRangeButtons();
       renderModeButtons();
       renderSelectionBlocks();
       renderToleranceButtons();
       renderFitOptions();
+
+      if (invalid) {
+        renderInvalidDiameter();
+        return;
+      }
+
+      const calc = getCurrentCalculation();
       renderFitState(calc);
       renderResultCards(calc);
       renderDetailGrid(calc);
-
-      elements.diameterInput.value = formatDiameter(state.diameter);
     }
 
     async function copyText(button, text) {
@@ -1738,15 +1789,19 @@
     function initializeEvents() {
       document.querySelectorAll(".adjust-btn").forEach((button) => {
         button.addEventListener("click", () => {
-          state.diameter = clampAdjustedDiameter(state.diameter + Number(button.dataset.adjust));
+          setDiameter(clampAdjustedDiameter(getAdjustBase() + Number(button.dataset.adjust)));
           updateRangeExpansionForDiameter();
           renderResults();
         });
       });
 
-      elements.diameterInput.addEventListener("change", () => {
-        state.diameter = clampDiameter(elements.diameterInput.value);
-        updateRangeExpansionForDiameter();
+      elements.diameterInput.addEventListener("input", () => {
+        const result = readDiameterInput();
+        state.diameterError = result.error;
+        if (!result.error) {
+          state.diameter = result.value;
+          updateRangeExpansionForDiameter();
+        }
         renderResults();
       });
 
@@ -1771,7 +1826,7 @@
         if (!selected) {
           return;
         }
-        state.diameter = clampDiameter(selected.maxInclusive);
+        setDiameter(clampDiameter(selected.maxInclusive));
         renderResults();
       });
 
@@ -1828,6 +1883,7 @@
     }
 
     function initialize() {
+      setDiameter(state.diameter);
       initializeEvents();
       renderResults();
     }

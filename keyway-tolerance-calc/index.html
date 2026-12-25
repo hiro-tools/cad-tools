@@ -345,6 +345,15 @@
       color: var(--ink);
     }
 
+    input[type="number"][aria-invalid="true"] {
+      border-color: #a3262a;
+    }
+
+    .subtle.is-error {
+      color: #a3262a;
+      font-weight: 700;
+    }
+
     input[type="number"]:focus {
       outline: 2px solid rgba(155, 61, 34, 0.2);
       border-color: rgba(155, 61, 34, 0.45);
@@ -1199,7 +1208,7 @@
           <div class="input-row">
             <div class="number-wrap">
               <label for="diameterInput">軸径 d [mm]</label>
-              <input id="diameterInput" type="number" min="6" max="500" step="0.001" value="30">
+              <input id="diameterInput" type="number" min="6" max="500" step="0.001" value="30" autocomplete="off" aria-describedby="diameterStatus">
             </div>
             <div class="adjust-row">
               <button class="adjust-btn" type="button" data-adjust="100">+100</button>
@@ -1427,6 +1436,7 @@
 
     const state = {
       diameter: 30,
+      diameterError: "",
       fit: "normal",
       selectedKeyIndex: null,
       showAllKeys: false
@@ -1442,6 +1452,7 @@
       fitState: document.getElementById("fitState"),
       keyDiagram: document.getElementById("keyDiagram"),
       resultCards: document.getElementById("resultCards"),
+      detailPanel: document.querySelector(".detail-panel"),
       detailGrid: document.getElementById("detailGrid")
     };
 
@@ -1507,6 +1518,27 @@
 
     function clampAdjustedDiameter(value) {
       return clampDiameter(value);
+    }
+
+    function readDiameterInput() {
+      const text = elements.diameterInput.value.trim();
+      const numeric = Number(text);
+      if (text === "" || !Number.isFinite(numeric)) {
+        return { value: null, error: "軸径 d [mm] を数値で入力してください。" };
+      }
+      return { value: clampDiameter(numeric), error: "" };
+    }
+
+    function setDiameter(value) {
+      state.diameter = value;
+      state.diameterError = "";
+      elements.diameterInput.value = formatNumber(value);
+    }
+
+    function getAdjustBase() {
+      const text = elements.diameterInput.value.trim();
+      const numeric = Number(text);
+      return text !== "" && Number.isFinite(numeric) ? numeric : state.diameter;
     }
 
     function isDiameterInRow(row, diameter) {
@@ -2390,15 +2422,38 @@
       elements.detailGrid.innerHTML = boxes.join("");
     }
 
+    function renderInvalidDiameter() {
+      elements.diameterStatus.textContent = state.diameterError;
+      elements.keySummary.innerHTML = "";
+      elements.keyGrid.innerHTML = "<span class=\"summary-tag\">軸径を入力すると候補を表示します</span>";
+      elements.fitState.className = "fit-state";
+      elements.fitState.innerHTML = "<strong>結果を表示できません</strong><span>" + escapeHtml(state.diameterError) + "</span>";
+      elements.keyDiagram.innerHTML = "";
+      elements.resultCards.innerHTML = "";
+      elements.detailGrid.innerHTML = "";
+    }
+
     function renderResults() {
-      const row = getCurrentKeyRow();
+      const invalid = state.diameterError !== "";
+
+      elements.diameterInput.setAttribute("aria-invalid", String(invalid));
+      elements.diameterStatus.classList.toggle("is-error", invalid);
+      elements.keyDiagram.classList.toggle("is-hidden", invalid);
+      elements.detailPanel.classList.toggle("is-hidden", invalid);
+      elements.showAllKeysButton.classList.toggle("is-hidden", invalid);
       renderFitButtons();
+
+      if (invalid) {
+        renderInvalidDiameter();
+        return;
+      }
+
+      const row = getCurrentKeyRow();
       renderStatus(row);
       renderKeySelection(row);
       renderDiagram(row);
       renderCards(row);
       renderDetails(row);
-      elements.diameterInput.value = formatNumber(state.diameter);
     }
 
     async function copyText(button, text) {
@@ -2442,14 +2497,18 @@
     function initializeEvents() {
       document.querySelectorAll(".adjust-btn").forEach((button) => {
         button.addEventListener("click", () => {
-          state.diameter = clampAdjustedDiameter(state.diameter + Number(button.dataset.adjust));
+          setDiameter(clampAdjustedDiameter(getAdjustBase() + Number(button.dataset.adjust)));
           resetToAutoForDiameterChange();
           renderResults();
         });
       });
 
-      elements.diameterInput.addEventListener("change", () => {
-        state.diameter = clampDiameter(elements.diameterInput.value);
+      elements.diameterInput.addEventListener("input", () => {
+        const result = readDiameterInput();
+        state.diameterError = result.error;
+        if (!result.error) {
+          state.diameter = result.value;
+        }
         resetToAutoForDiameterChange();
         renderResults();
       });
@@ -2481,6 +2540,7 @@
     }
 
     function initialize() {
+      setDiameter(state.diameter);
       initializeEvents();
       renderResults();
     }
